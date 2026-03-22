@@ -4,58 +4,6 @@ local player = game.Players.LocalPlayer
 local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 
-local CONFIG_FOLDER = "skibidi_configs"
-local CURRENT_CONFIG_FILE = "current_config.json"
-
-local function ensureConfigFolder()
-    if not isfolder(CONFIG_FOLDER) then makefolder(CONFIG_FOLDER) end
-end
-
-local function saveConfigToFile(configName, configData)
-    ensureConfigFolder()
-    writefile(CONFIG_FOLDER .. "/" .. configName .. ".json", HttpService:JSONEncode(configData))
-end
-
-local function loadConfigFromFile(configName)
-    ensureConfigFolder()
-    local filePath = CONFIG_FOLDER .. "/" .. configName .. ".json"
-    if isfile(filePath) then return HttpService:JSONDecode(readfile(filePath)) end
-    return nil
-end
-
-local function deleteConfigFile(configName)
-    ensureConfigFolder()
-    local filePath = CONFIG_FOLDER .. "/" .. configName .. ".json"
-    if isfile(filePath) then delfile(filePath) return true end
-    return false
-end
-
-local function listAllConfigs()
-    ensureConfigFolder()
-    local configs = {}
-    for _, fileName in pairs(listfiles(CONFIG_FOLDER)) do
-        if fileName:sub(-5) == ".json" then
-            local configName = fileName:gsub(CONFIG_FOLDER .. "/", ""):gsub(CONFIG_FOLDER .. "\\", ""):gsub(".json", "")
-            if configName ~= "current_config" then
-                table.insert(configs, configName)
-            end
-        end
-    end
-    return configs
-end
-
-local function getCurrentConfig()
-    ensureConfigFolder()
-    local filePath = CONFIG_FOLDER .. "/" .. CURRENT_CONFIG_FILE
-    if isfile(filePath) then return readfile(filePath) end
-    return ""
-end
-
-local function setCurrentConfig(configName)
-    ensureConfigFolder()
-    writefile(CONFIG_FOLDER .. "/" .. CURRENT_CONFIG_FILE, configName)
-end
-
 local API_URL = ""
 local webhookInterval = 300
 local inputTime = 900
@@ -65,22 +13,7 @@ local blackScreenEnabled = false
 local autoResetEnabled = false
 local autoResetTime = 600
 local autoResetRunning = false
-
-local currentConfigName = getCurrentConfig()
-
-if currentConfigName ~= "" then
-    local configData = loadConfigFromFile(currentConfigName)
-    if configData then
-        if configData.WebhookAPIUrl then API_URL = configData.WebhookAPIUrl end
-        if configData.WebhookInterval then webhookInterval = tonumber(configData.WebhookInterval) or webhookInterval end
-        if configData.FPSLockValue then fpsLockValue = tonumber(configData.FPSLockValue) or fpsLockValue end
-        if configData.FPSLockEnabled ~= nil then fpsLockEnabled = configData.FPSLockEnabled end
-        if configData.RejoinTime then inputTime = tonumber(configData.RejoinTime) or inputTime end
-        if configData.BlackScreenEnabled ~= nil then blackScreenEnabled = configData.BlackScreenEnabled end
-        if configData.AutoResetEnabled ~= nil then autoResetEnabled = configData.AutoResetEnabled end
-        if configData.AutoResetTime then autoResetTime = tonumber(configData.AutoResetTime) or autoResetTime end
-    end
-end
+local autoResetConnection = nil
 
 getgenv().speed = {
     enabled = false,
@@ -90,29 +23,6 @@ getgenv().speed = {
     keybind = Enum.KeyCode.KeypadDivide
 }
 
-task.spawn(function()
-    pcall(function() loadstring(game:HttpGet("https://raw.githubusercontent.com/Stratxgy/Lua-Speed/refs/heads/main/speed.lua"))() end)
-end)
-
-local function buildCurrentConfigData()
-    return {
-        WebhookAPIUrl = API_URL,
-        WebhookInterval = tostring(webhookInterval),
-        FPSLockEnabled = fpsLockEnabled,
-        FPSLockValue = tostring(fpsLockValue),
-        RejoinTime = tostring(inputTime),
-        BlackScreenEnabled = blackScreenEnabled,
-        AutoResetEnabled = autoResetEnabled,
-        AutoResetTime = tostring(autoResetTime),
-    }
-end
-
-local function autosave()
-    if currentConfigName ~= "" then
-        saveConfigToFile(currentConfigName, buildCurrentConfigData())
-    end
-end
-
 local Window = Rayfield:CreateWindow({
     Name = "skibidi script",
     Icon = 0,
@@ -121,160 +31,10 @@ local Window = Rayfield:CreateWindow({
     Theme = "AmberGlow",
     DisableRayfieldPrompts = false,
     DisableBuildWarnings = false,
-    ConfigurationSaving = { Enabled = false },
+    ConfigurationSaving = {
+        Enabled = false
+    },
     KeySystem = false
-})
-
-local configTab = Window:CreateTab("Config", "floppy-disk")
-
-configTab:CreateSection("Current Config")
-configTab:CreateLabel("Active: " .. (currentConfigName ~= "" and currentConfigName or "None"))
-
-configTab:CreateSection("Create New Config")
-local createInput = configTab:CreateInput({
-    Name = "Config Name",
-    CurrentValue = "",
-    PlaceholderText = "Enter name",
-    RemoveTextAfterFocusLost = false,
-    Flag = "CreateConfigName",
-    Callback = function(val) end,
-})
-
-configTab:CreateButton({
-    Name = "Create Config",
-    Callback = function()
-        local name = createInput.Value
-        if name and name ~= "" then
-            saveConfigToFile(name, buildCurrentConfigData())
-            setCurrentConfig(name)
-            currentConfigName = name
-            Rayfield:Notify({ Title = "Success", Content = "Config created: " .. name, Duration = 2 })
-        end
-    end,
-})
-
-configTab:CreateSection("Load Config")
-local loadInput = configTab:CreateInput({
-    Name = "Config Name",
-    CurrentValue = "",
-    PlaceholderText = "Enter name",
-    RemoveTextAfterFocusLost = false,
-    Flag = "LoadConfigName",
-    Callback = function(val) end,
-})
-
-configTab:CreateButton({
-    Name = "Load Config",
-    Callback = function()
-        local name = loadInput.Value
-        if name and name ~= "" then
-            local data = loadConfigFromFile(name)
-            if data then
-                API_URL = data.WebhookAPIUrl or API_URL
-                webhookInterval = tonumber(data.WebhookInterval) or 300
-                fpsLockValue = tonumber(data.FPSLockValue) or 60
-                fpsLockEnabled = data.FPSLockEnabled or false
-                inputTime = tonumber(data.RejoinTime) or 900
-                blackScreenEnabled = data.BlackScreenEnabled or false
-                autoResetEnabled = data.AutoResetEnabled or false
-                autoResetTime = tonumber(data.AutoResetTime) or 600
-                setCurrentConfig(name)
-                currentConfigName = name
-                Rayfield:Notify({ Title = "Success", Content = "Config loaded: " .. name, Duration = 2 })
-            else
-                Rayfield:Notify({ Title = "Error", Content = "Config not found", Duration = 2 })
-            end
-        end
-    end,
-})
-
-configTab:CreateButton({
-    Name = "List All Configs",
-    Callback = function()
-        local list = listAllConfigs()
-        if #list > 0 then
-            Rayfield:Notify({ Title = "Configs", Content = table.concat(list, ", "), Duration = 3 })
-        else
-            Rayfield:Notify({ Title = "Configs", Content = "No configs found", Duration = 2 })
-        end
-    end,
-})
-
-configTab:CreateSection("Rename Config")
-local oldNameInput = configTab:CreateInput({
-    Name = "Old Name",
-    CurrentValue = "",
-    PlaceholderText = "Enter old name",
-    RemoveTextAfterFocusLost = false,
-    Flag = "OldConfigName",
-    Callback = function(val) end,
-})
-local newNameInput = configTab:CreateInput({
-    Name = "New Name",
-    CurrentValue = "",
-    PlaceholderText = "Enter new name",
-    RemoveTextAfterFocusLost = false,
-    Flag = "NewConfigName",
-    Callback = function(val) end,
-})
-
-configTab:CreateButton({
-    Name = "Rename Config",
-    Callback = function()
-        local oldName = oldNameInput.Value
-        local newName = newNameInput.Value
-        if oldName and newName and oldName ~= "" and newName ~= "" then
-            local data = loadConfigFromFile(oldName)
-            if data then
-                saveConfigToFile(newName, data)
-                deleteConfigFile(oldName)
-                if currentConfigName == oldName then
-                    setCurrentConfig(newName)
-                    currentConfigName = newName
-                end
-                Rayfield:Notify({ Title = "Success", Content = "Renamed to: " .. newName, Duration = 2 })
-            end
-        end
-    end,
-})
-
-configTab:CreateSection("Delete Config")
-local deleteInput = configTab:CreateInput({
-    Name = "Config Name",
-    CurrentValue = "",
-    PlaceholderText = "Enter name",
-    RemoveTextAfterFocusLost = false,
-    Flag = "DeleteConfigName",
-    Callback = function(val) end,
-})
-
-configTab:CreateButton({
-    Name = "Delete Config",
-    Callback = function()
-        local name = deleteInput.Value
-        if name and name ~= "" then
-            if deleteConfigFile(name) then
-                if currentConfigName == name then
-                    currentConfigName = ""
-                    setCurrentConfig("")
-                end
-                Rayfield:Notify({ Title = "Success", Content = "Config deleted: " .. name, Duration = 2 })
-            end
-        end
-    end,
-})
-
-configTab:CreateSection("Save Current Settings")
-configTab:CreateButton({
-    Name = "Save Current Settings",
-    Callback = function()
-        if currentConfigName and currentConfigName ~= "" then
-            saveConfigToFile(currentConfigName, buildCurrentConfigData())
-            Rayfield:Notify({ Title = "Success", Content = "Config updated", Duration = 2 })
-        else
-            Rayfield:Notify({ Title = "Error", Content = "No config loaded", Duration = 2 })
-        end
-    end,
 })
 
 local rarity = {
@@ -325,48 +85,62 @@ local function getInventoryData()
     local data = { Common = {}, Rare = {}, Epic = {}, Legendary = {} }
     local function addItem(name)
         local t = rarity[name]
-        if t then data[t][name] = (data[t][name] or 0) + 1 end
+        if t then
+            data[t][name] = (data[t][name] or 0) + 1
+        end
     end
     local backpack = player:FindFirstChild("Backpack")
     if backpack then
-        for _, v in pairs(backpack:GetChildren()) do pcall(function() addItem(v.Name) end) end
+        for _, v in pairs(backpack:GetChildren()) do
+            pcall(function() addItem(v.Name) end)
+        end
     end
-    if player.Character then
-        for _, v in pairs(player.Character:GetChildren()) do pcall(function() addItem(v.Name) end) end
+    local char = player.Character
+    if char then
+        for _, v in pairs(char:GetChildren()) do
+            pcall(function() addItem(v.Name) end)
+        end
     end
     return data
 end
 
 local function formatItems(tbl)
     local lines = {}
-    for name, count in pairs(tbl) do table.insert(lines, "• " .. name .. " x" .. count) end
+    for name, count in pairs(tbl) do
+        table.insert(lines, "• " .. name .. " x" .. count)
+    end
     if #lines == 0 then return "none" end
     return table.concat(lines, "\n")
 end
 
 local function sendWebhook()
-    if API_URL == "" then return end
     local inv = getInventoryData()
     local ok, body = pcall(function()
         return HttpService:JSONEncode({
-            embeds = {{
-                title = "Inventory Report - " .. player.Name,
-                color = 10181046,
-                fields = {
-                    { name = "Player Info", value = "Player: " .. player.Name .. "\nLevel: " .. safeGetStat("Level") .. "\nMoney: $" .. safeGetStat("Money") .. "\nGems: " .. safeGetStat("Gems"), inline = false },
-                    { name = "Common",    value = formatItems(inv.Common),    inline = true },
-                    { name = "Rare",      value = formatItems(inv.Rare),      inline = true },
-                    { name = "Epic",      value = formatItems(inv.Epic),      inline = true },
-                    { name = "Legendary", value = formatItems(inv.Legendary), inline = true },
-                },
-                footer = { text = "Skibidi Script" },
-                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-            }}
+            embeds = {
+                {
+                    title = "Inventory Report - " .. player.Name,
+                    color = 10181046,
+                    fields = {
+                        {
+                            name = "Player Info",
+                            value = "Player: " .. player.Name .. "\nLevel: " .. safeGetStat("Level") .. "\nMoney: $" .. safeGetStat("Money") .. "\nGems: " .. safeGetStat("Gems"),
+                            inline = false
+                        },
+                        { name = "Common",    value = formatItems(inv.Common),    inline = true },
+                        { name = "Rare",      value = formatItems(inv.Rare),      inline = true },
+                        { name = "Epic",      value = formatItems(inv.Epic),      inline = true },
+                        { name = "Legendary", value = formatItems(inv.Legendary), inline = true },
+                    },
+                    footer = { text = "Skibidi Script" },
+                    timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+                }
+            }
         })
     end)
     if not ok then return end
     pcall(function()
-        request({
+        HttpService:RequestAsync({
             Url = API_URL,
             Method = "POST",
             Headers = { ["Content-Type"] = "application/json" },
@@ -384,8 +158,8 @@ end
 local function startWebhook()
     if webhookRunning then return end
     webhookRunning = true
+    sendWebhook()
     task.spawn(function()
-        sendWebhook()
         while webhookRunning do
             task.wait(webhookInterval)
             if webhookRunning then sendWebhook() end
@@ -396,7 +170,7 @@ end
 local webhookTab = Window:CreateTab("Webhook", "send")
 webhookTab:CreateSection("Discord Webhook Settings")
 
-webhookTab:CreateInput({
+local webhookInput = webhookTab:CreateInput({
     Name = "Discord Webhook URL",
     CurrentValue = API_URL,
     PlaceholderText = "https://discord.com/api/webhooks/...",
@@ -404,11 +178,10 @@ webhookTab:CreateInput({
     Flag = "WebhookAPIUrl",
     Callback = function(val)
         if val ~= "" then API_URL = val end
-        autosave()
     end,
 })
 
-webhookTab:CreateInput({
+local intervalInput = webhookTab:CreateInput({
     Name = "Thoi gian gui (giay)",
     CurrentValue = tostring(webhookInterval),
     PlaceholderText = "300",
@@ -417,7 +190,6 @@ webhookTab:CreateInput({
     Callback = function(val)
         local num = tonumber(val)
         if num and num > 0 then webhookInterval = num end
-        autosave()
     end,
 })
 
@@ -436,14 +208,17 @@ webhookTab:CreateToggle({
     Callback = function(state)
         if state then
             startWebhook()
-            Rayfield:Notify({ Title = "ON", Content = "Tu dong gui webhook", Duration = 3 })
+            Rayfield:Notify({ Title = "ON", Content = "Tu dong gui", Duration = 3 })
         else
             stopWebhook()
-            Rayfield:Notify({ Title = "OFF", Content = "Da tat webhook", Duration = 3 })
+            Rayfield:Notify({ Title = "OFF", Content = "Da tat", Duration = 3 })
         end
-        autosave()
     end,
 })
+
+task.spawn(function()
+    pcall(function() loadstring(game:HttpGet("https://raw.githubusercontent.com/Stratxgy/Lua-Speed/refs/heads/main/speed.lua"))() end)
+end)
 
 local rejoinTab = Window:CreateTab("Rejoin", "clock")
 rejoinTab:CreateSection("Auto Rejoin")
@@ -491,21 +266,15 @@ local function stopRejoin()
     running = false
     if connection then connection:Disconnect() end
     timerLabel.Text = "Auto Rejoin: OFF"
-    timerLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 end
 
 local function startRejoin()
     if running then return end
     running = true
     local target = os.clock() + inputTime
-    connection = RunService.Heartbeat:Connect(function()
+    connection = game:GetService("RunService").Heartbeat:Connect(function()
         local left = math.max(0, target - os.clock())
         timerLabel.Text = "Rejoin: " .. formatTime(left)
-        if left <= 10 then
-            timerLabel.TextColor3 = Color3.fromRGB(255, 80, 80)
-        else
-            timerLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-        end
         if left <= 0 then
             connection:Disconnect()
             game:GetService("TeleportService"):Teleport(game.PlaceId, player)
@@ -513,7 +282,7 @@ local function startRejoin()
     end)
 end
 
-rejoinTab:CreateInput({
+local rejoinInput = rejoinTab:CreateInput({
     Name = "Thoi gian (giay)",
     CurrentValue = tostring(inputTime),
     PlaceholderText = "900",
@@ -521,24 +290,49 @@ rejoinTab:CreateInput({
     Flag = "RejoinTime",
     Callback = function(val)
         local num = tonumber(val)
-        if num and num > 0 then inputTime = num end
-        autosave()
+        if num and num > 0 then
+            inputTime = num
+        end
     end,
 })
 
-rejoinTab:CreateToggle({
+local rejoinToggle = rejoinTab:CreateToggle({
     Name = "Auto Rejoin",
     CurrentValue = false,
     Flag = "AutoRejoinToggle",
     Callback = function(state)
         if state then startRejoin() else stopRejoin() end
-        autosave()
     end,
 })
 
+local function resetCharacter()
+    pcall(function()
+        player.Character:Destroy()
+    end)
+end
+
+local function stopAutoReset()
+    autoResetRunning = false
+    if autoResetConnection then
+        autoResetConnection:Disconnect()
+    end
+end
+
+local function startAutoReset()
+    if autoResetRunning then return end
+    autoResetRunning = true
+    autoResetConnection = RunService.Heartbeat:Connect(function()
+        if not autoResetRunning then return end
+        task.wait(autoResetTime)
+        if autoResetRunning then
+            resetCharacter()
+        end
+    end)
+end
+
 rejoinTab:CreateSection("Auto Reset Character")
 
-rejoinTab:CreateInput({
+local autoResetInput = rejoinTab:CreateInput({
     Name = "Thoi gian Reset (giay)",
     CurrentValue = tostring(autoResetTime),
     PlaceholderText = "600",
@@ -546,31 +340,19 @@ rejoinTab:CreateInput({
     Flag = "AutoResetTime",
     Callback = function(val)
         local num = tonumber(val)
-        if num and num > 0 then autoResetTime = num end
-        autosave()
+        if num and num > 0 then
+            autoResetTime = num
+        end
     end,
 })
 
-rejoinTab:CreateToggle({
+local autoResetToggle = rejoinTab:CreateToggle({
     Name = "Auto Reset",
-    CurrentValue = autoResetEnabled,
+    CurrentValue = false,
     Flag = "AutoResetEnabled",
     Callback = function(state)
         autoResetEnabled = state
-        if state then
-            autoResetRunning = true
-            task.spawn(function()
-                while autoResetRunning do
-                    task.wait(autoResetTime)
-                    if autoResetRunning then
-                        pcall(function() player.Character:FindFirstChildOfClass("Humanoid").Health = 0 end)
-                    end
-                end
-            end)
-        else
-            autoResetRunning = false
-        end
-        autosave()
+        if state then startAutoReset() else stopAutoReset() end
     end,
 })
 
@@ -610,9 +392,8 @@ eyeCorner.Parent = eyeBtn
 local blackToggleRef
 eyeBtn.MouseButton1Click:Connect(function()
     blackGui.Enabled = false
-    blackScreenEnabled = false
     if blackToggleRef then blackToggleRef:Set(false) end
-    autosave()
+    blackScreenEnabled = false
 end)
 
 blackToggleRef = utilityTab:CreateToggle({
@@ -622,7 +403,6 @@ blackToggleRef = utilityTab:CreateToggle({
     Callback = function(Value)
         blackScreenEnabled = Value
         blackGui.Enabled = Value
-        autosave()
     end,
 })
 
@@ -632,7 +412,7 @@ local function applyFPSLock(fps)
     pcall(function() if setfpscap then setfpscap(fps) end end)
 end
 
-utilityTab:CreateToggle({
+local fpsToggleRef = utilityTab:CreateToggle({
     Name = "FPS Lock",
     CurrentValue = fpsLockEnabled,
     Flag = "FPSLockEnabled",
@@ -643,11 +423,10 @@ utilityTab:CreateToggle({
         else
             pcall(function() if setfpscap then setfpscap(0) end end)
         end
-        autosave()
     end,
 })
 
-utilityTab:CreateSlider({
+local fpsSliderRef = utilityTab:CreateSlider({
     Name = "FPS Limit",
     Range = {10, 240},
     Increment = 5,
@@ -657,7 +436,6 @@ utilityTab:CreateSlider({
     Callback = function(Value)
         fpsLockValue = Value
         if fpsLockEnabled then applyFPSLock(Value) end
-        autosave()
     end,
 })
 
@@ -670,7 +448,6 @@ playerTab:CreateToggle({
     Flag = "SpeedEnabled",
     Callback = function(Value)
         getgenv().speed.enabled = Value
-        autosave()
     end,
 })
 
@@ -683,7 +460,6 @@ playerTab:CreateSlider({
     Flag = "SpeedAmount",
     Callback = function(Value)
         getgenv().speed.speed = Value
-        autosave()
     end,
 })
 
@@ -694,20 +470,11 @@ playerTab:CreateKeybind({
     Flag = "SpeedKeybind",
     Callback = function(Keybind)
         getgenv().speed.keybind = Keybind
-        autosave()
     end,
 })
 
 if autoResetEnabled then
-    autoResetRunning = true
-    task.spawn(function()
-        while autoResetRunning do
-            task.wait(autoResetTime)
-            if autoResetRunning then
-                pcall(function() player.Character:FindFirstChildOfClass("Humanoid").Health = 0 end)
-            end
-        end
-    end)
+    startAutoReset()
 end
 
 Rayfield:Notify({
